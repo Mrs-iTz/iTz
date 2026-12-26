@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>IPA Shelf</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f7;--card:#fff;--ink:#14203a;--sub:#5d6882;--act:#2447e0;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1524;--card:#1a2237;--ink:#eef1fa;--sub:#9aa5c2;--act:#8aa2ff;--on:#0f1524}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:34rem;font:16px/1.4 ui-rounded,-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+h1{margin:0 0 16px;font-size:2rem}
+form{display:flex;gap:8px;margin-bottom:24px}
+input{flex:1;min-width:0;font:inherit;padding:12px;border:1px solid var(--sub);border-radius:12px;background:var(--card);color:var(--ink)}
+button,.get{font:inherit;font-weight:600;border:0;border-radius:99px;padding:8px 16px;background:var(--act);color:var(--on);text-decoration:none;white-space:nowrap}
+section{margin-bottom:24px}
+h2{display:flex;justify-content:space-between;align-items:center;font-size:1.1rem;margin:0 0 8px}
+h2 button{background:none;color:var(--sub);font-weight:400;padding:4px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card);padding:12px;border-radius:14px;margin-bottom:6px}
+.row span{min-width:0;overflow-wrap:anywhere}
+small{display:block;color:var(--sub)}
+</style>
+</head>
+<body>
+<h1>IPA Shelf</h1>
+<form id="f">
+<input id="i" placeholder="owner/repo or .ipa link" aria-label="GitHub repo or IPA link" autocapitalize="off" autocorrect="off" required>
+<button>Add</button>
+</form>
+<div id="list"></div>
+<small>Downloads save to the Files app. Installing them needs a signing tool.</small>
+<script>
+const KEY = 'ipa-shelf';
+let items = ['SideStore/SideStore', 'utmapp/UTM'];
+try { items = JSON.parse(localStorage.getItem(KEY)) || items; } catch {}
+const list = document.getElementById('list');
+const input = document.getElementById('i');
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} };
+const el = (tag, props, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+};
+const row = (name, info, url) => el('div', {className: 'row'},
+  el('span', {}, name, el('small', {textContent: info})),
+  el('a', {className: 'get', href: url, textContent: 'Download'}));
+
+async function fill(box, item) {
+  if (item.startsWith('https://')) {
+    box.append(row(item.split('?')[0].split('/').pop(), item.split('/')[2], item));
+    return;
+  }
+  const note = el('small', {textContent: 'Loading…'});
+  box.append(note);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${item}/releases/latest`);
+    if (!res.ok) {
+      note.textContent = res.status === 403
+        ? 'GitHub’s hourly limit is used up. Try again later.'
+        : 'No release found. Check the repo name.';
+      return;
+    }
+    const release = await res.json();
+    const files = release.assets.filter(a => a.name.toLowerCase().endsWith('.ipa'));
+    if (!files.length) { note.textContent = 'The latest release has no .ipa file.'; return; }
+    note.remove();
+    for (const a of files) {
+      box.append(row(a.name, `${release.tag_name}, ${Math.round(a.size / 1048576)} MB`, a.browser_download_url));
+    }
+  } catch {
+    note.textContent = 'Couldn’t reach GitHub. Check your connection and reload.';
+  }
+}
+
+function render() {
+  list.replaceChildren(...items.map(item => {
+    const remove = el('button', {textContent: 'Remove', onclick: () => {
+      items = items.filter(x => x !== item);
+      save();
+      render();
+    }});
+    const title = item.startsWith('https://') ? 'Direct link' : item.split('/')[1];
+    const box = el('section', {}, el('h2', {}, title, remove));
+    fill(box, item);
+    return box;
+  }));
+}
+
+input.oninput = () => input.setCustomValidity('');
+document.getElementById('f').onsubmit = event => {
+  event.preventDefault();
+  const value = input.value.trim().replace(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/?$/i, '$1');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(value) && !/^https:\/\/\S+\.ipa(\?\S*)?$/.test(value)) {
+    input.setCustomValidity('Enter owner/repo or an https link ending in .ipa');
+    input.reportValidity();
+    return;
+  }
+  if (!items.includes(value)) { items = [value, ...items]; save(); render(); }
+  input.value = '';
+};
+render();
+</script>
+</body>
+</html>
